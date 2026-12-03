@@ -1,0 +1,33 @@
+name: entry-verification
+on:
+  push:
+  pull_request:
+jobs:
+  verify-entry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Provide Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Render the entry in two separate folders
+        run: |
+          mkdir -p /tmp/run-a /tmp/run-b
+          MAKEFUN_OUTPUT_DIR=/tmp/run-a python "$GITHUB_WORKSPACE/main.py"
+          MAKEFUN_OUTPUT_DIR=/tmp/run-b python "$GITHUB_WORKSPACE/main.py"
+      - name: Confirm determinism, format and size limits
+        run: |
+          cmp /tmp/run-a/entry.png /tmp/run-b/entry.png
+          python - <<'PYEOF'
+          import os, struct
+          path = "/tmp/run-a/entry.png"
+          size = os.path.getsize(path)
+          assert size <= 1048576, f"entry.png is {size} bytes, above the 1 MiB limit"
+          with open(path, "rb") as fh:
+              head = fh.read(33)
+          assert head[:8] == b"\x89PNG\r\n\x1a\n", "entry.png is not a PNG file"
+          width, height = struct.unpack(">II", head[16:24])
+          assert (width, height) == (1024, 1024), f"expected 1024x1024, got {width}x{height}"
+          print(f"OK: {width}x{height}, {size} bytes, identical across both renders")
+          PYEOF
